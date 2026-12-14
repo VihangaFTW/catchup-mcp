@@ -6,7 +6,7 @@ Catchup is a local MCP server for Google Classroom.
 
 The project is in early development and is not a high priority. Thus, it might be scrapped.
 
-The first release supports teacher mode only. Student mode follows in a later release.
+The first release is on track to support teacher mode only. Student mode follows in a subsequent release.
 
 ## Setup
 
@@ -43,6 +43,8 @@ The server reads its settings from environment variables.
 | `CATCHUP_CENTER_FILE` | The path to the center file. The default value is `center.json` in the catchup config directory. |
 | `CATCHUP_MODE` | The mode of the install. The default value is `teacher` and it is the only supported mode. |
 | `CATCHUP_TIMEZONE` | An IANA timezone name such as `Asia/Colombo`. The default value is the local timezone. |
+| `CATCHUP_WEEK_START` | The first day of a calendar week, such as `sunday`. The default value is `monday`. |
+| `CATCHUP_DEMO` | Set to `1` to use the built-in demo center instead of Google. This mode needs no center file and no sign-in. |
 
 Start the server and keep the terminal open:
 
@@ -68,17 +70,31 @@ Start a new Claude Code session after this command. Then confirm that `catchup` 
 claude mcp list
 ```
 
-## Planned tools
+## Tools
+
+Teacher mode has these tools:
 
 | Tool | Question it answers |
 |---|---|
 | `list_classes` | Which classes am I in? |
 | `list_topics` | Which topics does a class have? |
-| `what_did_i_miss` | What was posted or due while I was away? |
-| `pending_work` | Which coursework is due soon or overdue? |
+| `list_course_work` | Which coursework does a class have? |
+| `get_course_work` | What are the details and attachments of one coursework item? |
 | `search_resources` | Where is the file or link about a subject? |
 | `missing_submissions` | Which students have outstanding work? |
 
+Student mode will add these tools in a later release:
+
+| Tool | Question it answers |
+|---|---|
+| `what_did_i_miss` | What was posted or due while I was away? |
+| `pending_work` | Which coursework is due soon or overdue? |
+
+`missing_submissions` accepts a due date as `YYYY-MM-DD`, `today`, `yesterday`, `this week`, `last week`, `next week`, `this month`, `last month`, `last N days`, `last N weeks`, or two of these joined by `to`.
+
+A result that is longer than 16,000 characters ends with a cursor. Call the tool again with the same arguments and the cursor to get the next part.
+
+The server keeps Google responses in memory for 5 minutes. A new sign-in clears this cache.
 
 Tools from the official MCP server:
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/VihangaFTW/catchup-mcp/internal/classroom"
+	"github.com/VihangaFTW/catchup-mcp/internal/dates"
 	"github.com/VihangaFTW/catchup-mcp/internal/logging"
 )
 
@@ -16,6 +17,7 @@ const (
 	envDemo       = "CATCHUP_DEMO"
 	envMode       = "CATCHUP_MODE"
 	envTimezone   = "CATCHUP_TIMEZONE"
+	envWeekStart  = "CATCHUP_WEEK_START"
 	envLogLevel   = "CATCHUP_LOG_LEVEL"
 	envLogFormat  = "CATCHUP_LOG_FORMAT"
 )
@@ -26,8 +28,9 @@ const (
 )
 
 type Config struct {
-	Role     classroom.CourseRole
-	Location *time.Location
+	Role      classroom.CourseRole
+	Location  *time.Location
+	WeekStart time.Weekday
 	// CenterFile is the file path that stores client credentials.
 	CenterFile string
 	// use an in-memory center instead of a real Google client
@@ -41,6 +44,7 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Location:   time.Local,
+		WeekStart:  time.Monday,
 		CenterFile: getenv(envCenterFile),
 		Role:       classroom.CourseRole(getenv(envMode)),
 		Demo:       getenv(envDemo) == "1",
@@ -69,6 +73,14 @@ func Load(getenv func(string) string) (Config, error) {
 			return cfg, fmt.Errorf("unknown timezone %q, use an IANA name such as Asia/Colombo: %w", tz, err)
 		}
 		cfg.Location = loc
+	}
+
+	if ws := getenv(envWeekStart); ws != "" {
+		day, err := dates.ParseWeekday(ws)
+		if err != nil {
+			return cfg, fmt.Errorf("%w, set %s to a day name such as sunday or monday", err, envWeekStart)
+		}
+		cfg.WeekStart = day
 	}
 
 	if !cfg.Demo && cfg.CenterFile == "" {

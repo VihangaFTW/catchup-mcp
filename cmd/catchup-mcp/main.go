@@ -12,6 +12,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/VihangaFTW/catchup-mcp/internal/auth"
+	"github.com/VihangaFTW/catchup-mcp/internal/cache"
 	"github.com/VihangaFTW/catchup-mcp/internal/classroom"
 	"github.com/VihangaFTW/catchup-mcp/internal/config"
 	"github.com/VihangaFTW/catchup-mcp/internal/google"
@@ -46,7 +47,9 @@ func main() {
 		slog.Info("catchup uses center file", "path", cfg.CenterFile)
 	}
 
-	cls, err := newClassroom(cfg)
+	ttl := cache.New(5*time.Minute, time.Now)
+
+	cls, err := newClassroom(cfg, ttl.Clear)
 
 	if err != nil {
 		fatal("cannot set up the Classroom client", err)
@@ -54,7 +57,7 @@ func main() {
 
 	tk := server.Toolkit{
 		Config:    cfg,
-		Classroom: cls,
+		Classroom: cache.NewClassroom(cls, ttl),
 		Now:       time.Now,
 	}
 
@@ -94,10 +97,10 @@ func main() {
 
 }
 
-func newClassroom(cfg config.Config) (classroom.Classroom, error) {
+func newClassroom(cfg config.Config, onSignInChange func()) (classroom.Classroom, error) {
 
 	if cfg.Demo {
-		return nil, errors.New("demo mode is not implemented yet")
+		return classroom.DemoCenter(time.Now()), nil
 	}
 
 	center, err := auth.LoadClientCreds(cfg.CenterFile)
@@ -120,6 +123,8 @@ func newClassroom(cfg config.Config) (classroom.Classroom, error) {
 		Endpoint:     google.OAuthEndpoint,
 		Scopes:       google.TeacherScopes,
 	}, auth.FileTokenStore{Path: tokenPath}, auth.OpenBrowser)
+
+	a.OnStateChange(onSignInChange)
 
 	return google.NewClassroom(a.HTTPClient, a.Reauthorize), nil
 

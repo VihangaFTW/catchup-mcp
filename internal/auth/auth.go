@@ -259,6 +259,10 @@ func New(cfg *oauth2.Config, store TokenStore, openURL func(string) error) *Auth
 	}
 }
 
+func (a *Auth) OnStateChange(f func()) {
+	a.onStateChange = f
+}
+
 // HTTPClient returns an HTTP client that is authorized with the saved token.
 //
 // If no usable token exists, it starts a browser sign-in and returns a

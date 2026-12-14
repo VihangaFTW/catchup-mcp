@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/VihangaFTW/catchup-mcp/internal/auth"
 	"github.com/VihangaFTW/catchup-mcp/internal/classroom"
@@ -96,6 +97,29 @@ func (tk *Toolkit) listTopics(ctx context.Context, req *mcp.CallToolRequest, arg
 		return failureToResponse(ctx, action, err)
 	}
 
+	posts, err := tk.classwork(ctx, course.ID)
+
+	if err != nil {
+		return failureToResponse(ctx, action, err)
+	}
+
+	firstPosted := map[string]time.Time{}
+	counts := map[string]int{}
+
+	for _, p := range posts {
+		if p.TopicID == "" {
+			continue
+		}
+
+		counts[p.TopicID]++
+
+		if first, ok := firstPosted[p.TopicID]; !ok || p.Posted().Before(first) {
+			firstPosted[p.TopicID] = p.Posted()
+		}
+	}
+
+	classroom.SortTopics(topics, firstPosted)
+
 	var b strings.Builder
 
 	b.WriteString(today(tk.Now(), tk.Config.Location))
@@ -104,9 +128,13 @@ func (tk *Toolkit) listTopics(ctx context.Context, req *mcp.CallToolRequest, arg
 	if len(topics) == 0 {
 		fmt.Fprintf(&b, "%s has no topics.\n", course.Label())
 	} else {
-		fmt.Fprintf(&b, "Topics in %s: %d\n", course.Label(), len(topics))
+		fmt.Fprintf(&b, "Topics in %s: %d, in course order\n", course.Label(), len(topics))
 		for _, t := range topics {
-			fmt.Fprintf(&b, "- %s\n", t.Label())
+			if first, ok := firstPosted[t.ID]; ok {
+				fmt.Fprintf(&b, "- %s: %d posts, first posted %s\n", t.Label(), counts[t.ID], tk.date(first))
+			} else {
+				fmt.Fprintf(&b, "- %s: no posts\n", t.Label())
+			}
 		}
 	}
 
@@ -187,6 +215,89 @@ func failureToResponse(ctx context.Context, action string, err error) (*mcp.Call
 
 	return nil, nil, fmt.Errorf("could not %s: %w", action, err)
 
+}
+
+func (tk *Toolkit) classesInScope(ctx context.Context, query string) ([]classroom.Course, *mcp.CallToolResult, error) {
+	if strings.TrimSpace(query) == "" {
+		courses, err := tk.Classroom.ListCourses(ctx, tk.Config.Role, []classroom.CourseState{classroom.StateActive})
+		return courses, nil, err
+	}
+
+	course, res, err := tk.resolveClass(ctx, query)
+
+	if err != nil || res != nil {
+		return nil, res, err
+	}
+
+	return []classroom.Course{course}, nil, nil
+}
+
+func (tk *Toolkit) classwork(ctx context.Context, courseID string) ([]classroom.Post, error) {
+	work, err := tk.Classroom.ListCoursework(ctx, courseID)
+
+	if err != nil {
+		return nil, err
+	}
+
+	materials, err := tk.Classroom.ListMaterials(ctx, courseID)
+
+	if err != nil {
+		return nil, err
+	}
+
+	posts := make([]classroom.Post, 0, len(work)+len(materials))
+
+	for _, w := range work {
+		posts = append(posts, w.Post())
+	}
+
+	return append(posts, materials...), nil
+}
+
+func (tk *Toolkit) topicNames(ctx context.Context, courseID string) (map[string]string, error) {
+	topics, err := tk.Classroom.ListTopics(ctx, courseID)
+
+	if err != nil {
+		return nil, err
+	}
+
+	names := make(map[string]string, len(topics))
+
+	for _, t := range topics {
+		names[t.ID] = t.Name
+	}
+
+	return names, nil
+}
+
+func topicPhrase(id string, names map[string]string) string {
+	if name, ok := names[id]; ok {
+		return "topic " + name
+	}
+	return "no topic"
+}
+
+const dateTimeLayout = "2006-01-02 15:04"
+
+func (tk *Toolkit) date(t time.Time) string {
+	return t.In(tk.Config.Location).Format(time.DateOnly)
+}
+
+func (tk *Toolkit) dateTime(t time.Time) string {
+	return t.In(tk.Config.Location).Format(dateTimeLayout)
+}
+
+func (tk *Toolkit) duePhrase(due time.Time) string {
+	if due.IsZero() {
+		return "no due date"
+	}
+	return "due " + tk.dateTime(due)
+}
+
+func errorResult(text string) *mcp.CallToolResult {
+	res := toTextResult(text)
+	res.IsError = true
+	return res
 }
 
 func toTextResult(text string) *mcp.CallToolResult {

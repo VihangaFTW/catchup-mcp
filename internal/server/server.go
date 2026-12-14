@@ -27,7 +27,6 @@ func NewHTTPServer(tk *Toolkit) *http.Server {
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
-
 }
 
 func newMCPHandler(server *mcp.Server) http.Handler {
@@ -58,6 +57,26 @@ func newMCPServer(tk *Toolkit) *mcp.Server {
 		Name:        "list_topics",
 		Description: "List the topics of one class. Topics are the headings that group the classwork. Give the class as its id, or as words from its name and section.",
 	}, tk.listTopics)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        toolListCoursework,
+		Description: "List the published coursework of one class, newest first, with each item's type, topic, posted date and due date. Give the class as its id, or as words from its name and section.",
+	}, tk.listCoursework)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        toolGetCoursework,
+		Description: "Get one coursework item with its description, points, choices and attachments. Attachments in Google Drive come with their Drive file id.",
+	}, tk.getCoursework)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        toolSearchResources,
+		Description: "Find files and links posted to classes. Matches words in post titles, attachment titles, topic names and post text across every active class, or one class. Each result gives the link and, for a Google Drive file, its Drive file id. Catchup does not read file contents.",
+	}, tk.searchResources)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        toolMissingSubmissions,
+		Description: "List the students who have not turned in coursework, with each item marked past due or not yet due. Work the teacher returned counts as done. Without coursework or due, it checks the coursework due in the last 14 days.",
+	}, tk.missingSubmissions)
 
 	// logging middleware for mcp requests
 	server.AddReceivingMiddleware(MCPRequestLogger)

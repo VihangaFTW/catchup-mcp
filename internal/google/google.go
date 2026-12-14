@@ -46,9 +46,9 @@ func NewClassroom(client func(context.Context) (*http.Client, error), reauthoriz
 	}
 }
 
-// googleErrorBody holds the parts of a Google API error response.
+// errorBody holds the parts of a Google API error response.
 // It is decoded from the JSON body of a failed request.
-type googleErrorBody struct {
+type errorBody struct {
 	Error struct {
 		Message string `json:"message"`
 		Status  string `json:"status"`
@@ -60,7 +60,7 @@ type googleErrorBody struct {
 }
 
 // reason returns the most exact cause that Google gave.
-func (eb googleErrorBody) reason() string {
+func (eb errorBody) reason() string {
 	for _, d := range eb.Error.Details {
 		if r := d.Reason; r != "" {
 			return r
@@ -91,7 +91,7 @@ func NewAPIError(resp *http.Response) *APIError {
 		status: resp.StatusCode,
 	}
 
-	var body googleErrorBody
+	var body errorBody
 
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		if !errors.Is(err, io.EOF) {
@@ -114,6 +114,10 @@ func (e *APIError) Error() string {
 	}
 
 	return s
+}
+
+func (e *APIError) Is(target error) bool {
+	return target == classroom.ErrNotFound && e.status == http.StatusNotFound
 }
 
 func (e *APIError) rejectsSignIn() bool {
@@ -253,6 +257,160 @@ func (gc *Classroom) ListTopics(ctx context.Context, courseID string) ([]classro
 		}
 
 		queries.Set("pageToken", page.NextPageToken)
+	}
+}
+
+func (gc *Classroom) ListCoursework(ctx context.Context, courseID string) ([]classroom.Coursework, error) {
+	path := pathCourses + url.PathEscape(courseID) + "/courseWork"
+
+	items, pages, err := listAll[courseworkJSON](ctx, gc, path, "courseWork", url.Values{})
+
+	if err != nil {
+		return nil, err
+	}
+
+	work := make([]classroom.Coursework, 0, len(items))
+
+	for _, cj := range items {
+		work = append(work, cj.coursework())
+	}
+
+	slog.DebugContext(ctx, "listed coursework", "course", courseID, "coursework", len(work), "pages", pages)
+
+	return work, nil
+}
+
+func (gc *Classroom) GetCoursework(ctx context.Context, courseID, id string) (classroom.Coursework, error) {
+	path := pathCourses + url.PathEscape(courseID) + "/courseWork/" + url.PathEscape(id)
+
+	var cj courseworkJSON
+
+	if err := gc.get(ctx, path, url.Values{}, &cj); err != nil {
+		return classroom.Coursework{}, err
+	}
+
+	return cj.coursework(), nil
+}
+
+func (gc *Classroom) ListMaterials(ctx context.Context, courseID string) ([]classroom.Post, error) {
+	path := pathCourses + url.PathEscape(courseID) + "/courseWorkMaterials"
+
+	items, pages, err := listAll[courseworkMaterialJSON](ctx, gc, path, "courseWorkMaterial", url.Values{})
+
+	if err != nil {
+		return nil, err
+	}
+
+	posts := make([]classroom.Post, 0, len(items))
+
+	for _, mj := range items {
+		posts = append(posts, mj.post())
+	}
+
+	slog.DebugContext(ctx, "listed materials", "course", courseID, "materials", len(posts), "pages", pages)
+
+	return posts, nil
+}
+
+func (gc *Classroom) ListAnnouncements(ctx context.Context, courseID string) ([]classroom.Post, error) {
+	path := pathCourses + url.PathEscape(courseID) + "/announcements"
+
+	items, pages, err := listAll[announcementJSON](ctx, gc, path, "announcements", url.Values{})
+
+	if err != nil {
+		return nil, err
+	}
+
+	posts := make([]classroom.Post, 0, len(items))
+
+	for _, aj := range items {
+		posts = append(posts, aj.post())
+	}
+
+	slog.DebugContext(ctx, "listed announcements", "course", courseID, "announcements", len(posts), "pages", pages)
+
+	return posts, nil
+}
+
+func (gc *Classroom) ListSubmissions(ctx context.Context, courseID, courseworkID string) ([]classroom.Submission, error) {
+	path := pathCourses + url.PathEscape(courseID) + "/courseWork/" + url.PathEscape(courseworkID) + "/studentSubmissions"
+
+	items, pages, err := listAll[submissionJSON](ctx, gc, path, "studentSubmissions", url.Values{})
+
+	if err != nil {
+		return nil, err
+	}
+
+	subs := make([]classroom.Submission, 0, len(items))
+
+	for _, sj := range items {
+		subs = append(subs, sj.submission())
+	}
+
+	slog.DebugContext(ctx, "listed submissions", "course", courseID, "coursework", courseworkID, "submissions", len(subs), "pages", pages)
+
+	return subs, nil
+}
+
+func (gc *Classroom) ListStudents(ctx context.Context, courseID string) ([]classroom.Student, error) {
+	path := pathCourses + url.PathEscape(courseID) + "/students"
+
+	items, pages, err := listAll[studentJSON](ctx, gc, path, "students", url.Values{})
+
+	if err != nil {
+		return nil, err
+	}
+
+	students := make([]classroom.Student, 0, len(items))
+
+	for _, sj := range items {
+		students = append(students, sj.student())
+	}
+
+	slog.DebugContext(ctx, "listed students", "course", courseID, "students", len(students), "pages", pages)
+
+	return students, nil
+}
+
+func listAll[T any](ctx context.Context, gc *Classroom, path, key string, queries url.Values) ([]T, int, error) {
+	queries.Set("pageSize", "100")
+
+	var items []T
+
+	pages := 0
+
+	for {
+		var page map[string]json.RawMessage
+
+		if err := gc.get(ctx, path, queries, &page); err != nil {
+			return nil, pages, err
+		}
+
+		pages++
+
+		if raw, ok := page[key]; ok {
+			var batch []T
+
+			if err := json.Unmarshal(raw, &batch); err != nil {
+				return nil, pages, fmt.Errorf("cannot decode %s in the response of %s: %w", key, path, err)
+			}
+
+			items = append(items, batch...)
+		}
+
+		var next string
+
+		if raw, ok := page["nextPageToken"]; ok {
+			if err := json.Unmarshal(raw, &next); err != nil {
+				return nil, pages, fmt.Errorf("cannot decode nextPageToken in the response of %s: %w", path, err)
+			}
+		}
+
+		if next == "" {
+			return items, pages, nil
+		}
+
+		queries.Set("pageToken", next)
 	}
 }
 
