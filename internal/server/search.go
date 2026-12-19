@@ -94,16 +94,18 @@ func (tk *Toolkit) searchResources(ctx context.Context, req *mcp.CallToolRequest
 	var entries []entry
 
 	for _, h := range hits {
-		place := fmt.Sprintf("  in %s, %s, %s, posted %s", h.post.Label(), h.course.Label(), topicName(h.topic), tk.date(h.post.Posted()))
+		where := fmt.Sprintf("%s, %s, posted %s", h.course.Label(), topicName(h.topic), tk.date(h.post.Posted()))
 
 		if h.post.Link != "" {
-			place += ": " + h.post.Link
+			where += ": " + h.post.Link
 		}
 
 		if len(h.post.Resources) == 0 {
-			entries = append(entries, entry{text: fmt.Sprintf("- %s with no attachments\n%s\n", h.post.Label(), place)})
+			entries = append(entries, entry{text: fmt.Sprintf("- %s with no attachments\n  in %s\n", h.post.Label(), where)})
 			continue
 		}
+
+		place := fmt.Sprintf("  in %s, %s", h.post.Label(), where)
 
 		for _, r := range h.post.Resources {
 			entries = append(entries, entry{text: fmt.Sprintf("- %s\n%s\n", r.Label(), place), drive: r.DriveFileID != ""})

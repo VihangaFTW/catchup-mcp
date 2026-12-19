@@ -79,6 +79,7 @@ func (tk *Toolkit) missingSubmissions(ctx context.Context, req *mcp.CallToolRequ
 
 	byStudent := map[string]*studentWork{}
 	checked := 0
+	submissions := 0
 
 	for _, course := range courses {
 		work, err := tk.Classroom.ListCoursework(ctx, course.ID)
@@ -119,6 +120,7 @@ func (tk *Toolkit) missingSubmissions(ctx context.Context, req *mcp.CallToolRequ
 			}
 
 			checked++
+			submissions += len(subs)
 
 			for _, s := range subs {
 				if !s.Outstanding() {
@@ -176,6 +178,8 @@ func (tk *Toolkit) missingSubmissions(ctx context.Context, req *mcp.CallToolRequ
 	switch {
 	case checked == 0:
 		b.WriteString("No coursework matches, so there is nothing to check. Try a wider due range or other words.\n")
+	case submissions == 0:
+		b.WriteString("This coursework has no student submissions, so there is nothing outstanding. The class may have no students yet, or the work is assigned to nobody.\n")
 	case len(students) == 0:
 		b.WriteString("Every student has turned in this work or got it back from the teacher.\n")
 	default:

@@ -290,3 +290,18 @@ func TestPagination(t *testing.T) {
 		t.Error("want an error result for a cursor from another tool")
 	}
 }
+
+func TestMissingSubmissionsWithoutSubmissions(t *testing.T) {
+	fake := classroom.DemoCenter(demoNow)
+	fake.Coursework["1002"] = []classroom.Coursework{{
+		ID: "7201", CourseID: "1002", Title: "Forces worksheet", State: classroom.WorkPublished,
+		WorkType: classroom.WorkAssignment, Due: demoNow.Add(-24 * time.Hour), Created: demoNow.Add(-72 * time.Hour),
+	}}
+
+	tk := demoToolkit(fake)
+
+	res, _, err := tk.missingSubmissions(context.Background(), nil, MissingSubmissionsArgs{Class: "physics as1"})
+	got := resultText(t, res, err)
+
+	checkText(t, got, []string{"Checked 1 coursework items", "has no student submissions"}, []string{"Every student has turned in"})
+}

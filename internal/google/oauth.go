@@ -9,7 +9,7 @@ var TeacherScopes = []string{
 	scopePrefix + "classroom.topics.readonly",
 	scopePrefix + "classroom.announcements.readonly",
 	scopePrefix + "classroom.courseworkmaterials.readonly",
-	scopePrefix + "classroom.coursework.students.readonly",
+	scopePrefix + "classroom.student-submissions.students.readonly",
 	scopePrefix + "classroom.rosters.readonly",
 }
 

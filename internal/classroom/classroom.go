@@ -62,7 +62,7 @@ type WorkType string
 
 const (
 	WorkAssignment     WorkType = "ASSIGNMENT"
-	WorkShortAnswer    WorkType = "SHORT_ANSWER_QUESTIONS"
+	WorkShortAnswer    WorkType = "SHORT_ANSWER_QUESTION"
 	WorkMultipleChoice WorkType = "MULTIPLE_CHOICE_QUESTION"
 )
 

@@ -450,7 +450,7 @@ func (a *Auth) startSignIn() (string, error) {
 		// granted is one string of user-accepted scopes separated by whitespace
 		if granted, ok := token.Extra("scope").(string); ok {
 			if missing := missingScopes(cfg.Scopes, strings.Fields(granted)); len(missing) > 0 {
-				slog.Warn("sign-in lacks scopes", "missing", missing)
+				slog.Warn("sign-in lacks scopes", "missing", missing, "granted", strings.Fields(granted))
 				http.Error(w, "Some permissions were denied, so the sign-in was not saved. Close this tab, ask again and accept all permissions.", http.StatusForbidden)
 				return
 			}
@@ -553,6 +553,8 @@ func OpenBrowser(url string) error {
 		// wsl
 		if _, err := exec.LookPath("wslview"); err == nil {
 			name = "wslview"
+		} else if os.Getenv("WSL_DISTRO_NAME") != "" {
+			name = "explorer.exe"
 		}
 
 		cmd = exec.Command(name, url)
