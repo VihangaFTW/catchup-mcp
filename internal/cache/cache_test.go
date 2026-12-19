@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -78,5 +79,69 @@ func TestClassroomReturnsCopies(t *testing.T) {
 
 	if second[0].Title == "changed" || second[0].Resources[0].Title == "changed" {
 		t.Error("a change to a returned value reached the cache")
+	}
+}
+
+type laggingClassroom struct {
+	*classroom.Fake
+	listed []classroom.Topic
+}
+
+func (c *laggingClassroom) ListTopics(ctx context.Context, courseID string) ([]classroom.Topic, error) {
+	return c.listed, nil
+}
+
+func TestClassroomListsOwnTopicWritesBeforeGoogle(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	waves := classroom.Topic{ID: "t1", Name: "Waves"}
+	next := &laggingClassroom{
+		Fake: &classroom.Fake{
+			Courses: map[classroom.CourseRole][]classroom.Course{classroom.RoleTeacher: {{ID: "1", Name: "Physics"}}},
+			Topics:  map[string][]classroom.Topic{"1": {waves}},
+		},
+		listed: []classroom.Topic{waves},
+	}
+	c := NewClassroom(next, New(5*time.Minute, clock))
+	ctx := context.Background()
+
+	created, err := c.CreateTopic(ctx, "1", "Forces")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	topics, err := c.ListTopics(ctx, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Contains(topics, created) {
+		t.Fatalf("got %v, want the created topic %v while Google lags", topics, created)
+	}
+
+	if err := c.DeleteTopic(ctx, "1", waves.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	topics, err = c.ListTopics(ctx, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if slices.Contains(topics, waves) {
+		t.Fatalf("got %v, want no deleted topic %v while Google lags", topics, waves)
+	}
+
+	next.listed = []classroom.Topic{waves, created}
+	now = now.Add(5 * time.Minute)
+
+	topics, err = c.ListTopics(ctx, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(topics) != 2 {
+		t.Fatalf("got %v after the TTL, want Google's list as it is", topics)
 	}
 }

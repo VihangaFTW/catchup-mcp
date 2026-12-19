@@ -81,12 +81,21 @@ func cached[T any](ctx context.Context, c *TTL, key string, fetch func() (T, err
 type Classroom struct {
 	next  classroom.Classroom
 	cache *TTL
+
+	mu          sync.Mutex
+	topicWrites map[string][]topicWrite
+}
+
+type topicWrite struct {
+	topic   classroom.Topic
+	deleted bool
+	expires time.Time
 }
 
 var _ classroom.Classroom = (*Classroom)(nil)
 
 func NewClassroom(next classroom.Classroom, cache *TTL) *Classroom {
-	return &Classroom{next: next, cache: cache}
+	return &Classroom{next: next, cache: cache, topicWrites: map[string][]topicWrite{}}
 }
 
 func (c *Classroom) ListCourses(ctx context.Context, role classroom.CourseRole, states []classroom.CourseState) ([]classroom.Course, error) {
@@ -104,7 +113,48 @@ func (c *Classroom) ListTopics(ctx context.Context, courseID string) ([]classroo
 		return c.next.ListTopics(ctx, courseID)
 	})
 
-	return slices.Clone(topics), err
+	if err != nil {
+		return nil, err
+	}
+
+	return c.applyTopicWrites(courseID, slices.Clone(topics)), nil
+}
+
+func (c *Classroom) applyTopicWrites(courseID string, topics []classroom.Topic) []classroom.Topic {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	now := c.cache.now()
+
+	for _, w := range c.topicWrites[courseID] {
+		if !now.Before(w.expires) {
+			continue
+		}
+
+		i := slices.IndexFunc(topics, func(t classroom.Topic) bool { return t.ID == w.topic.ID })
+
+		switch {
+		case w.deleted && i >= 0:
+			topics = slices.Delete(topics, i, i+1)
+		case !w.deleted && i < 0:
+			topics = append(topics, w.topic)
+		}
+	}
+
+	return topics
+}
+
+func (c *Classroom) recordTopicWrite(courseID string, topic classroom.Topic, deleted bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	now := c.cache.now()
+
+	kept := slices.DeleteFunc(c.topicWrites[courseID], func(w topicWrite) bool {
+		return !now.Before(w.expires) || w.topic.ID == topic.ID
+	})
+
+	c.topicWrites[courseID] = append(kept, topicWrite{topic: topic, deleted: deleted, expires: now.Add(c.cache.ttl)})
 }
 
 func (c *Classroom) ListCoursework(ctx context.Context, courseID string) ([]classroom.Coursework, error) {
@@ -180,6 +230,11 @@ func (c *Classroom) UpdateCoursework(ctx context.Context, courseID, id string, c
 func (c *Classroom) CreateTopic(ctx context.Context, courseID, name string) (classroom.Topic, error) {
 	created, err := c.next.CreateTopic(ctx, courseID, name)
 	c.clearAfter(err)
+
+	if err == nil {
+		c.recordTopicWrite(courseID, created, false)
+	}
+
 	return created, err
 }
 
@@ -210,6 +265,11 @@ func (c *Classroom) DeleteAnnouncement(ctx context.Context, courseID, id string)
 func (c *Classroom) DeleteTopic(ctx context.Context, courseID, id string) error {
 	err := c.next.DeleteTopic(ctx, courseID, id)
 	c.clearAfter(err)
+
+	if err == nil {
+		c.recordTopicWrite(courseID, classroom.Topic{ID: id}, true)
+	}
+
 	return err
 }
 
