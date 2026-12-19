@@ -1,6 +1,7 @@
 package google
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -80,6 +81,7 @@ type APIError struct {
 	reason string
 	// message is Google's own description. It is empty when the body has none.
 	message string
+	code    string
 }
 
 var _ error = (*APIError)(nil)
@@ -102,6 +104,7 @@ func NewAPIError(resp *http.Response) *APIError {
 
 	apiErr.reason = body.reason()
 	apiErr.message = body.Error.Message
+	apiErr.code = body.Error.Status
 
 	return apiErr
 }
@@ -117,7 +120,25 @@ func (e *APIError) Error() string {
 }
 
 func (e *APIError) Is(target error) bool {
-	return target == classroom.ErrNotFound && e.status == http.StatusNotFound
+	switch target {
+	case classroom.ErrNotFound:
+		return e.status == http.StatusNotFound
+	case classroom.ErrAlreadyExists:
+		return e.status == http.StatusConflict
+	case classroom.ErrInvalidArgument:
+		return e.status == http.StatusBadRequest && e.code != codeFailedPrecondition
+	case classroom.ErrFailedPrecondition:
+		return e.code == codeFailedPrecondition
+	case classroom.ErrPermissionDenied:
+		return e.status == http.StatusForbidden && !e.rejectsSignIn() && e.reason != reasonServiceDisabled
+	}
+	return false
+}
+
+const codeFailedPrecondition = "FAILED_PRECONDITION"
+
+func (e *APIError) Message() string {
+	return e.message
 }
 
 func (e *APIError) rejectsSignIn() bool {
@@ -420,6 +441,10 @@ func listAll[T any](ctx context.Context, gc *Classroom, path, key string, querie
 //
 // A successful call returns nil.
 func (gc *Classroom) get(ctx context.Context, path string, q url.Values, v any) error {
+	return gc.do(ctx, http.MethodGet, path, q, nil, v)
+}
+
+func (gc *Classroom) do(ctx context.Context, method, path string, q url.Values, body, v any) error {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
@@ -429,10 +454,32 @@ func (gc *Classroom) get(ctx context.Context, path string, q url.Values, v any) 
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gc.baseURL+path+"?"+q.Encode(), nil)
+	var reqBody io.Reader
+
+	if body != nil {
+		b, err := json.Marshal(body)
+
+		if err != nil {
+			return fmt.Errorf("cannot encode the request body of %s: %w", path, err)
+		}
+
+		reqBody = bytes.NewReader(b)
+	}
+
+	target := gc.baseURL + path
+
+	if len(q) > 0 {
+		target += "?" + q.Encode()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, target, reqBody)
 
 	if err != nil {
 		return err
+	}
+
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 
 	start := time.Now()
@@ -452,7 +499,7 @@ func (gc *Classroom) get(ctx context.Context, path string, q url.Values, v any) 
 	if resp.StatusCode != http.StatusOK {
 		apiErr := NewAPIError(resp)
 
-		slog.WarnContext(ctx, "classroom api request failed", "path", path, "duration", time.Since(start), "err", apiErr)
+		slog.WarnContext(ctx, "classroom api request failed", "method", method, "path", path, "duration", time.Since(start), "err", apiErr)
 
 		// check if re authorization is possible
 		if gc.reauthorize != nil && apiErr.rejectsSignIn() {
@@ -464,7 +511,11 @@ func (gc *Classroom) get(ctx context.Context, path string, q url.Values, v any) 
 
 	}
 
-	slog.DebugContext(ctx, "classroom api request finished", "path", path, "status", resp.StatusCode, "duration", time.Since(start))
+	slog.DebugContext(ctx, "classroom api request finished", "method", method, "path", path, "status", resp.StatusCode, "duration", time.Since(start))
+
+	if v == nil {
+		return nil
+	}
 
 	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
 		return fmt.Errorf("cannot decode the response of %s: %w", path, err)

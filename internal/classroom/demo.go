@@ -2,7 +2,10 @@ package classroom
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -14,12 +17,20 @@ type Fake struct {
 	Announcements map[string][]Post
 	Submissions   map[string][]Submission
 	Students      map[string][]Student
+	Rubrics       map[string][]Rubric
+	Drafts        map[string][]Post
+	ClientMade    map[string]bool
 	Err           error
+	mu            sync.Mutex
+	nextID        int
 }
 
 var _ Classroom = (*Fake)(nil)
 
 func (f *Fake) ListCourses(ctx context.Context, role CourseRole, states []CourseState) ([]Course, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -36,6 +47,9 @@ func (f *Fake) ListCourses(ctx context.Context, role CourseRole, states []Course
 }
 
 func (f *Fake) ListTopics(ctx context.Context, courseID string) ([]Topic, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -43,6 +57,9 @@ func (f *Fake) ListTopics(ctx context.Context, courseID string) ([]Topic, error)
 }
 
 func (f *Fake) ListCoursework(ctx context.Context, courseID string) ([]Coursework, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -59,6 +76,9 @@ func (f *Fake) ListCoursework(ctx context.Context, courseID string) ([]Coursewor
 }
 
 func (f *Fake) GetCoursework(ctx context.Context, courseID, id string) (Coursework, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return Coursework{}, f.Err
 	}
@@ -73,6 +93,9 @@ func (f *Fake) GetCoursework(ctx context.Context, courseID, id string) (Coursewo
 }
 
 func (f *Fake) ListMaterials(ctx context.Context, courseID string) ([]Post, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -80,6 +103,9 @@ func (f *Fake) ListMaterials(ctx context.Context, courseID string) ([]Post, erro
 }
 
 func (f *Fake) ListAnnouncements(ctx context.Context, courseID string) ([]Post, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -87,6 +113,9 @@ func (f *Fake) ListAnnouncements(ctx context.Context, courseID string) ([]Post, 
 }
 
 func (f *Fake) ListSubmissions(ctx context.Context, courseID, courseworkID string) ([]Submission, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -103,10 +132,319 @@ func (f *Fake) ListSubmissions(ctx context.Context, courseID, courseworkID strin
 }
 
 func (f *Fake) ListStudents(ctx context.Context, courseID string) ([]Student, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.Err != nil {
 		return nil, f.Err
 	}
 	return slices.Clone(f.Students[courseID]), nil
+}
+
+func (f *Fake) newID(prefix string) string {
+	f.nextID++
+	return fmt.Sprintf("%s%d", prefix, 90000+f.nextID)
+}
+
+func (f *Fake) courseExists(courseID string) bool {
+	for _, courses := range f.Courses {
+		if slices.ContainsFunc(courses, func(c Course) bool { return c.ID == courseID }) {
+			return true
+		}
+	}
+	return false
+}
+
+func fakeResources(links, driveFileIDs []string) []Resource {
+	var res []Resource
+
+	for _, l := range links {
+		res = append(res, Resource{Kind: ResourceLink, Title: l, URL: l})
+	}
+
+	for _, id := range driveFileIDs {
+		res = append(res, Resource{Kind: ResourceDriveFile, Title: id, URL: "https://drive.google.com/file/d/" + id + "/view", DriveFileID: id})
+	}
+
+	return res
+}
+
+func fakeState(publish bool) CourseworkState {
+	if publish {
+		return WorkPublished
+	}
+	return WorkDraft
+}
+
+func (f *Fake) CreateCoursework(ctx context.Context, cw NewCoursework) (Coursework, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return Coursework{}, f.Err
+	}
+
+	if !f.courseExists(cw.CourseID) {
+		return Coursework{}, ErrNotFound
+	}
+
+	id := f.newID("w")
+
+	created := Coursework{
+		ID:          id,
+		CourseID:    cw.CourseID,
+		TopicID:     cw.TopicID,
+		Title:       cw.Title,
+		Description: cw.Description,
+		WorkType:    cw.WorkType,
+		State:       fakeState(cw.Publish),
+		MaxPoints:   cw.MaxPoints,
+		Due:         cw.Due,
+		Created:     time.Now().UTC(),
+		Assignees:   AssignAllStudents,
+		Link:        "https://classroom.google.com/c/demo" + cw.CourseID + "/a/demo" + id + "/details",
+		Choices:     slices.Clone(cw.Choices),
+		Resources:   fakeResources(cw.Links, cw.DriveFileIDs),
+	}
+
+	if f.Coursework == nil {
+		f.Coursework = map[string][]Coursework{}
+	}
+
+	if f.ClientMade == nil {
+		f.ClientMade = map[string]bool{}
+	}
+
+	f.Coursework[cw.CourseID] = append(f.Coursework[cw.CourseID], created)
+	f.ClientMade[cw.CourseID+"/"+id] = true
+
+	return created.Clone(), nil
+}
+
+func (f *Fake) UpdateCoursework(ctx context.Context, courseID, id string, change CourseworkChange) (Coursework, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return Coursework{}, f.Err
+	}
+
+	i := slices.IndexFunc(f.Coursework[courseID], func(w Coursework) bool { return w.ID == id })
+
+	if i < 0 {
+		return Coursework{}, ErrNotFound
+	}
+
+	if !f.ClientMade[courseID+"/"+id] {
+		return Coursework{}, ErrPermissionDenied
+	}
+
+	w := &f.Coursework[courseID][i]
+
+	if change.Title != nil {
+		w.Title = *change.Title
+	}
+
+	if change.Description != nil {
+		w.Description = *change.Description
+	}
+
+	if change.Due != nil {
+		w.Due = *change.Due
+	}
+
+	if change.MaxPoints != nil {
+		w.MaxPoints = *change.MaxPoints
+	}
+
+	if change.TopicID != nil {
+		w.TopicID = *change.TopicID
+	}
+
+	if change.Publish {
+		w.State = WorkPublished
+	}
+
+	return w.Clone(), nil
+}
+
+func (f *Fake) CreateTopic(ctx context.Context, courseID, name string) (Topic, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return Topic{}, f.Err
+	}
+
+	if !f.courseExists(courseID) {
+		return Topic{}, ErrNotFound
+	}
+
+	if slices.ContainsFunc(f.Topics[courseID], func(t Topic) bool { return strings.EqualFold(t.Name, name) }) {
+		return Topic{}, ErrAlreadyExists
+	}
+
+	if f.Topics == nil {
+		f.Topics = map[string][]Topic{}
+	}
+
+	t := Topic{ID: f.newID("t"), Name: name}
+	f.Topics[courseID] = append(f.Topics[courseID], t)
+
+	return t, nil
+}
+
+func (f *Fake) CreateAnnouncement(ctx context.Context, a NewAnnouncement) (Post, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return Post{}, f.Err
+	}
+
+	if !f.courseExists(a.CourseID) {
+		return Post{}, ErrNotFound
+	}
+
+	id := f.newID("p")
+
+	p := Post{
+		Kind:        PostAnnouncement,
+		ID:          id,
+		CourseID:    a.CourseID,
+		Description: a.Text,
+		Created:     time.Now().UTC(),
+		Link:        "https://classroom.google.com/c/demo" + a.CourseID + "/p/demo" + id + "/details",
+		Resources:   fakeResources(a.Links, a.DriveFileIDs),
+	}
+
+	if f.ClientMade == nil {
+		f.ClientMade = map[string]bool{}
+	}
+
+	f.ClientMade[a.CourseID+"/"+id] = true
+
+	if a.Publish {
+		if f.Announcements == nil {
+			f.Announcements = map[string][]Post{}
+		}
+		f.Announcements[a.CourseID] = append(f.Announcements[a.CourseID], p)
+	} else {
+		if f.Drafts == nil {
+			f.Drafts = map[string][]Post{}
+		}
+		f.Drafts[a.CourseID] = append(f.Drafts[a.CourseID], p)
+	}
+
+	return p.Clone(), nil
+}
+
+func (f *Fake) CreateRubric(ctx context.Context, courseID, courseworkID string, criteria []Criterion) (Rubric, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return Rubric{}, f.Err
+	}
+
+	if !slices.ContainsFunc(f.Coursework[courseID], func(w Coursework) bool { return w.ID == courseworkID }) {
+		return Rubric{}, ErrNotFound
+	}
+
+	if !f.ClientMade[courseID+"/"+courseworkID] {
+		return Rubric{}, ErrPermissionDenied
+	}
+
+	r := Rubric{ID: f.newID("r"), CourseID: courseID, CourseworkID: courseworkID, Criteria: slices.Clone(criteria)}
+
+	if f.Rubrics == nil {
+		f.Rubrics = map[string][]Rubric{}
+	}
+
+	f.Rubrics[courseID+"/"+courseworkID] = append(f.Rubrics[courseID+"/"+courseworkID], r)
+
+	return r, nil
+}
+
+func (f *Fake) DeleteCoursework(ctx context.Context, courseID, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return f.Err
+	}
+
+	i := slices.IndexFunc(f.Coursework[courseID], func(w Coursework) bool { return w.ID == id })
+
+	if i < 0 {
+		return ErrNotFound
+	}
+
+	if !f.ClientMade[courseID+"/"+id] {
+		return ErrPermissionDenied
+	}
+
+	f.Coursework[courseID] = slices.Delete(f.Coursework[courseID], i, i+1)
+
+	return nil
+}
+
+func (f *Fake) DeleteAnnouncement(ctx context.Context, courseID, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return f.Err
+	}
+
+	for _, posts := range []map[string][]Post{f.Announcements, f.Drafts} {
+		i := slices.IndexFunc(posts[courseID], func(p Post) bool { return p.ID == id })
+
+		if i < 0 {
+			continue
+		}
+
+		if !f.ClientMade[courseID+"/"+id] {
+			return ErrPermissionDenied
+		}
+
+		posts[courseID] = slices.Delete(posts[courseID], i, i+1)
+
+		return nil
+	}
+
+	return ErrNotFound
+}
+
+func (f *Fake) DeleteTopic(ctx context.Context, courseID, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.Err != nil {
+		return f.Err
+	}
+
+	i := slices.IndexFunc(f.Topics[courseID], func(t Topic) bool { return t.ID == id })
+
+	if i < 0 {
+		return ErrNotFound
+	}
+
+	f.Topics[courseID] = slices.Delete(f.Topics[courseID], i, i+1)
+
+	for j := range f.Coursework[courseID] {
+		if f.Coursework[courseID][j].TopicID == id {
+			f.Coursework[courseID][j].TopicID = ""
+		}
+	}
+
+	for j := range f.Materials[courseID] {
+		if f.Materials[courseID][j].TopicID == id {
+			f.Materials[courseID][j].TopicID = ""
+		}
+	}
+
+	return nil
 }
 
 func clonePosts(posts []Post) []Post {

@@ -7,9 +7,10 @@ const scopePrefix = "https://www.googleapis.com/auth/"
 var TeacherScopes = []string{
 	scopePrefix + "classroom.courses.readonly",
 	scopePrefix + "classroom.topics.readonly",
-	scopePrefix + "classroom.announcements.readonly",
+	scopePrefix + "classroom.topics",
+	scopePrefix + "classroom.announcements",
 	scopePrefix + "classroom.courseworkmaterials.readonly",
-	scopePrefix + "classroom.student-submissions.students.readonly",
+	scopePrefix + "classroom.coursework.students",
 	scopePrefix + "classroom.rosters.readonly",
 }
 

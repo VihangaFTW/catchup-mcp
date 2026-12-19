@@ -165,6 +165,60 @@ func (c *Classroom) ListStudents(ctx context.Context, courseID string) ([]classr
 	return slices.Clone(students), err
 }
 
+func (c *Classroom) CreateCoursework(ctx context.Context, cw classroom.NewCoursework) (classroom.Coursework, error) {
+	created, err := c.next.CreateCoursework(ctx, cw)
+	c.clearAfter(err)
+	return created, err
+}
+
+func (c *Classroom) UpdateCoursework(ctx context.Context, courseID, id string, change classroom.CourseworkChange) (classroom.Coursework, error) {
+	updated, err := c.next.UpdateCoursework(ctx, courseID, id, change)
+	c.clearAfter(err)
+	return updated, err
+}
+
+func (c *Classroom) CreateTopic(ctx context.Context, courseID, name string) (classroom.Topic, error) {
+	created, err := c.next.CreateTopic(ctx, courseID, name)
+	c.clearAfter(err)
+	return created, err
+}
+
+func (c *Classroom) CreateAnnouncement(ctx context.Context, a classroom.NewAnnouncement) (classroom.Post, error) {
+	created, err := c.next.CreateAnnouncement(ctx, a)
+	c.clearAfter(err)
+	return created, err
+}
+
+func (c *Classroom) CreateRubric(ctx context.Context, courseID, courseworkID string, criteria []classroom.Criterion) (classroom.Rubric, error) {
+	created, err := c.next.CreateRubric(ctx, courseID, courseworkID, criteria)
+	c.clearAfter(err)
+	return created, err
+}
+
+func (c *Classroom) DeleteCoursework(ctx context.Context, courseID, id string) error {
+	err := c.next.DeleteCoursework(ctx, courseID, id)
+	c.clearAfter(err)
+	return err
+}
+
+func (c *Classroom) DeleteAnnouncement(ctx context.Context, courseID, id string) error {
+	err := c.next.DeleteAnnouncement(ctx, courseID, id)
+	c.clearAfter(err)
+	return err
+}
+
+func (c *Classroom) DeleteTopic(ctx context.Context, courseID, id string) error {
+	err := c.next.DeleteTopic(ctx, courseID, id)
+	c.clearAfter(err)
+	return err
+}
+
+func (c *Classroom) clearAfter(err error) {
+	if err == nil {
+		c.cache.Clear()
+	}
+}
+
 func clonePosts(posts []classroom.Post) []classroom.Post {
 	if posts == nil {
 		return nil

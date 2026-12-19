@@ -146,3 +146,29 @@ func SortTopics(topics []Topic, firstPosted map[string]time.Time) {
 		return 0
 	})
 }
+
+func MatchTopics(topics []Topic, query string) []Topic {
+	query = strings.TrimSpace(query)
+
+	for _, t := range topics {
+		if t.ID == query || strings.EqualFold(t.Name, query) {
+			return []Topic{t}
+		}
+	}
+
+	tokens := QueryTokens(query)
+
+	if len(tokens) == 0 {
+		return nil
+	}
+
+	var matches []Topic
+
+	for _, t := range topics {
+		if containsAll(normalize(t.Name), tokens) {
+			matches = append(matches, t)
+		}
+	}
+
+	return matches
+}

@@ -83,6 +83,27 @@ Teacher mode has these tools:
 | `search_resources` | Where is the file or link about a subject? |
 | `missing_submissions` | Which students have outstanding work? |
 
+Teacher mode also has these write tools. The first five match the write tools of the official Google Classroom MCP server:
+
+| Tool | What it does |
+|---|---|
+| `create_course_work` | Creates an assignment or a question in a class. |
+| `update_course_work` | Changes the title, the description, the due date or the points of coursework. |
+| `create_topic` | Adds a topic to a class. |
+| `create_announcement` | Posts an announcement to a class. |
+| `create_course_work_rubric` | Adds a rubric to coursework. |
+| `delete_course_work` | Deletes coursework and its student submissions. |
+| `delete_announcement` | Deletes an announcement. |
+| `delete_topic` | Deletes a topic. The posts in it stay in the class without a topic. |
+
+New coursework and announcements start as drafts. They go to students at once only when you ask to publish them. `update_course_work` can publish a draft later.
+
+The write tools need permission to change coursework, announcements and topics. After an update that adds them, the server asks you to sign in again and accept the new permissions.
+
+Google lets an OAuth client change only the coursework that the same client created. Therefore, `update_course_work`, `create_course_work_rubric` and `delete_course_work` work only on coursework that Catchup created, and `delete_announcement` works only on announcements that Catchup created. They cannot change what a teacher made in Classroom. Google cannot restore deleted items, so your MCP client asks before it runs a delete tool. Rubrics also need a Google Workspace for Education Plus license for you and for the class owner.
+
+Student mode stays read-only.
+
 Student mode will add these tools in a later release:
 
 | Tool | Question it answers |

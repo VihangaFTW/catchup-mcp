@@ -89,7 +89,11 @@ type Resource struct {
 }
 
 func (r Resource) Label() string {
-	label := fmt.Sprintf("%s: %q", r.Kind, r.Title)
+	label := string(r.Kind)
+
+	if r.Title != "" {
+		label += fmt.Sprintf(": %q", r.Title)
+	}
 
 	if r.DriveFileID != "" {
 		label += fmt.Sprintf(" (Drive file id %s)", r.DriveFileID)
@@ -221,4 +225,12 @@ type Classroom interface {
 	ListAnnouncements(ctx context.Context, courseID string) ([]Post, error)
 	ListSubmissions(ctx context.Context, courseID, courseworkID string) ([]Submission, error)
 	ListStudents(ctx context.Context, courseID string) ([]Student, error)
+	CreateCoursework(ctx context.Context, cw NewCoursework) (Coursework, error)
+	UpdateCoursework(ctx context.Context, courseID, id string, change CourseworkChange) (Coursework, error)
+	CreateTopic(ctx context.Context, courseID, name string) (Topic, error)
+	CreateAnnouncement(ctx context.Context, a NewAnnouncement) (Post, error)
+	CreateRubric(ctx context.Context, courseID, courseworkID string, criteria []Criterion) (Rubric, error)
+	DeleteCoursework(ctx context.Context, courseID, id string) error
+	DeleteAnnouncement(ctx context.Context, courseID, id string) error
+	DeleteTopic(ctx context.Context, courseID, id string) error
 }
