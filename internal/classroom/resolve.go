@@ -46,10 +46,10 @@ func ResolutionMsg(query string, matches, scope []Course) string {
 	list := matches
 
 	if len(matches) > 1 {
-		fmt.Fprintf(&b, "Several courses match %q. Ask the user which ones they mean. \n ", query)
+		fmt.Fprintf(&b, "Several classes match %q. Ask the user which ones they mean.\n", query)
 	} else {
 		// shows all available courses when nothing matches
-		fmt.Fprintf(&b, "No classes matches %q. These are the classes in scope.\n", query)
+		fmt.Fprintf(&b, "No class matches %q. These are the classes in scope.\n", query)
 		list = scope
 
 	}

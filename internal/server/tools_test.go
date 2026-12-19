@@ -62,7 +62,7 @@ func checkText(t *testing.T, got string, want, notWant []string) {
 func TestListTopicsOrder(t *testing.T) {
 	tk := demoToolkit(classroom.DemoCenter(demoNow))
 
-	res, _, err := tk.listTopics(context.Background(), nil, ListTopicsArgs{Course: "physics a2"})
+	res, _, err := tk.listTopics(context.Background(), nil, ListTopicsArgs{Class: "physics a2"})
 	got := resultText(t, res, err)
 
 	order := regexp.MustCompile(`(?s)Week 1.*Week 2.*Week 3.*Revision`)

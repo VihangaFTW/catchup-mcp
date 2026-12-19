@@ -74,14 +74,14 @@ func (tk *Toolkit) listCourses(ctx context.Context, req *mcp.CallToolRequest, ar
 }
 
 type ListTopicsArgs struct {
-	Course string `json:"course" jsonschema:"the course id, or words from the course name or section, such as 'physics a2'"`
+	Class string `json:"class" jsonschema:"the class id, or words from the class name and section, such as 'physics a2'"`
 }
 
 func (tk *Toolkit) listTopics(ctx context.Context, req *mcp.CallToolRequest, args ListTopicsArgs) (*mcp.CallToolResult, any, error) {
 
 	const action = "list the topics"
 
-	course, res, err := tk.resolveClass(ctx, args.Course)
+	course, res, err := tk.resolveClass(ctx, args.Class)
 
 	if err != nil {
 		return failureToResponse(ctx, action, err)

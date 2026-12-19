@@ -69,7 +69,7 @@ func TestDeleteTopic(t *testing.T) {
 	res, _, err := tk.deleteTopic(ctx, nil, DeleteTopicArgs{Class: "physics as1", Topic: "forces"})
 	checkText(t, resultText(t, res, err), []string{"Deleted the topic Forces (id 5005)", "stay in the class without a topic"}, nil)
 
-	res, _, err = tk.listTopics(ctx, nil, ListTopicsArgs{Course: "physics as1"})
+	res, _, err = tk.listTopics(ctx, nil, ListTopicsArgs{Class: "physics as1"})
 	checkText(t, resultText(t, res, err), nil, []string{"Forces"})
 
 	res, _, err = tk.deleteTopic(ctx, nil, DeleteTopicArgs{Class: "physics as1", Topic: "forces"})

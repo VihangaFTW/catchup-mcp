@@ -724,7 +724,7 @@ func checkCriteria(args []RubricCriterionArg) ([]classroom.Criterion, string) {
 				}
 
 				if seen[*level.Points] {
-					return nil, fmt.Sprintf("Two levels of %q have %s points. Each level of a criterion needs different points.", title, strconv.FormatFloat(*level.Points, 'f', -1, 64))
+					return nil, fmt.Sprintf("Two levels of %q have the same points, %s. Each level of a criterion needs different points.", title, strconv.FormatFloat(*level.Points, 'f', -1, 64))
 				}
 
 				seen[*level.Points] = true
