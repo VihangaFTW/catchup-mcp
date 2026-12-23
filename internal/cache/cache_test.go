@@ -145,3 +145,26 @@ func TestClassroomListsOwnTopicWritesBeforeGoogle(t *testing.T) {
 		t.Fatalf("got %v after the TTL, want Google's list as it is", topics)
 	}
 }
+
+func TestClassroomListsRenamedTopicBeforeGoogle(t *testing.T) {
+	waves := classroom.Topic{ID: "t1", Name: "Waves"}
+	next := &laggingClassroom{
+		Fake:   &classroom.Fake{Topics: map[string][]classroom.Topic{"1": {waves}}},
+		listed: []classroom.Topic{waves},
+	}
+	c := NewClassroom(next, New(5*time.Minute, time.Now))
+	ctx := context.Background()
+
+	if _, err := c.UpdateTopic(ctx, "1", "t1", "Optics"); err != nil {
+		t.Fatal(err)
+	}
+
+	topics, err := c.ListTopics(ctx, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(topics) != 1 || topics[0].Name != "Optics" {
+		t.Errorf("got %v, want the new name while Google lags", topics)
+	}
+}

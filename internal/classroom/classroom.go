@@ -225,12 +225,26 @@ type Classroom interface {
 	ListAnnouncements(ctx context.Context, courseID string) ([]Post, error)
 	ListSubmissions(ctx context.Context, courseID, courseworkID string) ([]Submission, error)
 	ListStudents(ctx context.Context, courseID string) ([]Student, error)
+	ListDrafts(ctx context.Context, courseID string) ([]Post, error)
+	GetMaterial(ctx context.Context, courseID, id string) (Post, error)
+	GetAnnouncement(ctx context.Context, courseID, id string) (Post, error)
+	GetSubmission(ctx context.Context, courseID, courseworkID, id string) (Submission, error)
+	ListRubrics(ctx context.Context, courseID, courseworkID string) ([]Rubric, error)
 	CreateCoursework(ctx context.Context, cw NewCoursework) (Coursework, error)
 	UpdateCoursework(ctx context.Context, courseID, id string, change CourseworkChange) (Coursework, error)
 	CreateTopic(ctx context.Context, courseID, name string) (Topic, error)
+	UpdateTopic(ctx context.Context, courseID, id, name string) (Topic, error)
 	CreateAnnouncement(ctx context.Context, a NewAnnouncement) (Post, error)
+	UpdateAnnouncement(ctx context.Context, courseID, id string, change AnnouncementChange) (Post, error)
+	CreateMaterial(ctx context.Context, m NewMaterial) (Post, error)
+	UpdateMaterial(ctx context.Context, courseID, id string, change MaterialChange) (Post, error)
 	CreateRubric(ctx context.Context, courseID, courseworkID string, criteria []Criterion) (Rubric, error)
+	UpdateRubric(ctx context.Context, courseID, courseworkID, id string, criteria []Criterion) (Rubric, error)
+	GradeSubmission(ctx context.Context, courseID, courseworkID, id string, change GradeChange) (Submission, error)
+	ReturnSubmission(ctx context.Context, courseID, courseworkID, id string) error
 	DeleteCoursework(ctx context.Context, courseID, id string) error
 	DeleteAnnouncement(ctx context.Context, courseID, id string) error
+	DeleteMaterial(ctx context.Context, courseID, id string) error
 	DeleteTopic(ctx context.Context, courseID, id string) error
+	DeleteRubric(ctx context.Context, courseID, courseworkID, id string) error
 }

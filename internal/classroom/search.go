@@ -78,6 +78,42 @@ func MatchCoursework(work []Coursework, query string) []Coursework {
 	return matches
 }
 
+func MatchStudents(students []Student, query string) []Student {
+	query = strings.TrimSpace(query)
+
+	for _, s := range students {
+		if s.UserID == query {
+			return []Student{s}
+		}
+	}
+
+	tokens := QueryTokens(query)
+
+	if len(tokens) == 0 {
+		return nil
+	}
+
+	var matches []Student
+
+	for _, s := range students {
+		if strings.EqualFold(s.Name, query) {
+			matches = append(matches, s)
+		}
+	}
+
+	if len(matches) > 0 {
+		return matches
+	}
+
+	for _, s := range students {
+		if containsAll(normalize(s.Name), tokens) {
+			matches = append(matches, s)
+		}
+	}
+
+	return matches
+}
+
 func words(s string) []string {
 	fields := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)

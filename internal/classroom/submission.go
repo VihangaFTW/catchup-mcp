@@ -1,5 +1,7 @@
 package classroom
 
+import "slices"
+
 type SubmissionState string
 
 const (
@@ -11,12 +13,34 @@ const (
 )
 
 type Submission struct {
-	ID           string
-	CourseID     string
-	CourseworkID string
-	UserID       string
-	State        SubmissionState
-	Late         bool
+	ID            string
+	CourseID      string
+	CourseworkID  string
+	UserID        string
+	State         SubmissionState
+	Late          bool
+	DraftGrade    *float64
+	AssignedGrade *float64
+	Answer        string
+	Link          string
+	Resources     []Resource
+}
+
+func (s Submission) Clone() Submission {
+	s.Resources = slices.Clone(s.Resources)
+	return s
+}
+
+func (s Submission) GradeToRelease() (float64, bool) {
+	if s.DraftGrade == nil {
+		return 0, false
+	}
+
+	if s.AssignedGrade != nil && *s.AssignedGrade == *s.DraftGrade {
+		return 0, false
+	}
+
+	return *s.DraftGrade, true
 }
 
 func (s Submission) Outstanding() bool {

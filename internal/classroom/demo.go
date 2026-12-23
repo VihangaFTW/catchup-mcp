@@ -18,7 +18,6 @@ type Fake struct {
 	Submissions   map[string][]Submission
 	Students      map[string][]Student
 	Rubrics       map[string][]Rubric
-	Drafts        map[string][]Post
 	ClientMade    map[string]bool
 	Err           error
 	mu            sync.Mutex
@@ -99,7 +98,7 @@ func (f *Fake) ListMaterials(ctx context.Context, courseID string) ([]Post, erro
 	if f.Err != nil {
 		return nil, f.Err
 	}
-	return clonePosts(f.Materials[courseID]), nil
+	return publishedPosts(f.Materials[courseID]), nil
 }
 
 func (f *Fake) ListAnnouncements(ctx context.Context, courseID string) ([]Post, error) {
@@ -109,7 +108,7 @@ func (f *Fake) ListAnnouncements(ctx context.Context, courseID string) ([]Post, 
 	if f.Err != nil {
 		return nil, f.Err
 	}
-	return clonePosts(f.Announcements[courseID]), nil
+	return publishedPosts(f.Announcements[courseID]), nil
 }
 
 func (f *Fake) ListSubmissions(ctx context.Context, courseID, courseworkID string) ([]Submission, error) {
@@ -120,11 +119,17 @@ func (f *Fake) ListSubmissions(ctx context.Context, courseID, courseworkID strin
 		return nil, f.Err
 	}
 
+	if slices.ContainsFunc(f.Coursework[courseID], func(w Coursework) bool {
+		return w.ID == courseworkID && (w.State == WorkDraft || w.State == WorkDeleted)
+	}) {
+		return nil, ErrFailedPrecondition
+	}
+
 	var subs []Submission
 
 	for _, s := range f.Submissions[courseID] {
 		if s.CourseworkID == courseworkID {
-			subs = append(subs, s)
+			subs = append(subs, s.Clone())
 		}
 	}
 
@@ -218,6 +223,10 @@ func (f *Fake) CreateCoursework(ctx context.Context, cw NewCoursework) (Coursewo
 	f.Coursework[cw.CourseID] = append(f.Coursework[cw.CourseID], created)
 	f.ClientMade[cw.CourseID+"/"+id] = true
 
+	if cw.Publish {
+		f.assign(cw.CourseID, id)
+	}
+
 	return created.Clone(), nil
 }
 
@@ -241,6 +250,10 @@ func (f *Fake) UpdateCoursework(ctx context.Context, courseID, id string, change
 
 	w := &f.Coursework[courseID][i]
 
+	if w.State == WorkDeleted {
+		return Coursework{}, ErrFailedPrecondition
+	}
+
 	if change.Title != nil {
 		w.Title = *change.Title
 	}
@@ -261,8 +274,9 @@ func (f *Fake) UpdateCoursework(ctx context.Context, courseID, id string, change
 		w.TopicID = *change.TopicID
 	}
 
-	if change.Publish {
+	if change.Publish && w.State != WorkPublished {
 		w.State = WorkPublished
+		f.assign(courseID, id)
 	}
 
 	return w.Clone(), nil
@@ -313,6 +327,7 @@ func (f *Fake) CreateAnnouncement(ctx context.Context, a NewAnnouncement) (Post,
 		ID:          id,
 		CourseID:    a.CourseID,
 		Description: a.Text,
+		State:       fakeState(a.Publish),
 		Created:     time.Now().UTC(),
 		Link:        "https://classroom.google.com/c/demo" + a.CourseID + "/p/demo" + id + "/details",
 		Resources:   fakeResources(a.Links, a.DriveFileIDs),
@@ -324,17 +339,11 @@ func (f *Fake) CreateAnnouncement(ctx context.Context, a NewAnnouncement) (Post,
 
 	f.ClientMade[a.CourseID+"/"+id] = true
 
-	if a.Publish {
-		if f.Announcements == nil {
-			f.Announcements = map[string][]Post{}
-		}
-		f.Announcements[a.CourseID] = append(f.Announcements[a.CourseID], p)
-	} else {
-		if f.Drafts == nil {
-			f.Drafts = map[string][]Post{}
-		}
-		f.Drafts[a.CourseID] = append(f.Drafts[a.CourseID], p)
+	if f.Announcements == nil {
+		f.Announcements = map[string][]Post{}
 	}
+
+	f.Announcements[a.CourseID] = append(f.Announcements[a.CourseID], p)
 
 	return p.Clone(), nil
 }
@@ -347,15 +356,21 @@ func (f *Fake) CreateRubric(ctx context.Context, courseID, courseworkID string, 
 		return Rubric{}, f.Err
 	}
 
-	if !slices.ContainsFunc(f.Coursework[courseID], func(w Coursework) bool { return w.ID == courseworkID }) {
+	i := slices.IndexFunc(f.Coursework[courseID], func(w Coursework) bool { return w.ID == courseworkID })
+
+	if i < 0 {
 		return Rubric{}, ErrNotFound
+	}
+
+	if f.Coursework[courseID][i].State == WorkDeleted {
+		return Rubric{}, ErrFailedPrecondition
 	}
 
 	if !f.ClientMade[courseID+"/"+courseworkID] {
 		return Rubric{}, ErrPermissionDenied
 	}
 
-	r := Rubric{ID: f.newID("r"), CourseID: courseID, CourseworkID: courseworkID, Criteria: slices.Clone(criteria)}
+	r := Rubric{ID: f.newID("r"), CourseID: courseID, CourseworkID: courseworkID, Criteria: f.identifyCriteria(criteria)}
 
 	if f.Rubrics == nil {
 		f.Rubrics = map[string][]Rubric{}
@@ -363,7 +378,7 @@ func (f *Fake) CreateRubric(ctx context.Context, courseID, courseworkID string, 
 
 	f.Rubrics[courseID+"/"+courseworkID] = append(f.Rubrics[courseID+"/"+courseworkID], r)
 
-	return r, nil
+	return r.Clone(), nil
 }
 
 func (f *Fake) DeleteCoursework(ctx context.Context, courseID, id string) error {
@@ -397,23 +412,7 @@ func (f *Fake) DeleteAnnouncement(ctx context.Context, courseID, id string) erro
 		return f.Err
 	}
 
-	for _, posts := range []map[string][]Post{f.Announcements, f.Drafts} {
-		i := slices.IndexFunc(posts[courseID], func(p Post) bool { return p.ID == id })
-
-		if i < 0 {
-			continue
-		}
-
-		if !f.ClientMade[courseID+"/"+id] {
-			return ErrPermissionDenied
-		}
-
-		posts[courseID] = slices.Delete(posts[courseID], i, i+1)
-
-		return nil
-	}
-
-	return ErrNotFound
+	return f.deletePost(f.Announcements, courseID, id)
 }
 
 func (f *Fake) DeleteTopic(ctx context.Context, courseID, id string) error {
@@ -447,18 +446,16 @@ func (f *Fake) DeleteTopic(ctx context.Context, courseID, id string) error {
 	return nil
 }
 
-func clonePosts(posts []Post) []Post {
-	if posts == nil {
-		return nil
+func publishedPosts(posts []Post) []Post {
+	var published []Post
+
+	for _, p := range posts {
+		if p.State != WorkDraft {
+			published = append(published, p.Clone())
+		}
 	}
 
-	cloned := make([]Post, len(posts))
-
-	for i, p := range posts {
-		cloned[i] = p.Clone()
-	}
-
-	return cloned
+	return published
 }
 
 func DemoCenter(now time.Time) *Fake {
@@ -497,6 +494,15 @@ func DemoCenter(now time.Time) *Fake {
 				UserID:       students[i].UserID,
 				State:        st,
 			})
+		}
+
+		return subs
+	}
+
+	graded := func(subs []Submission, grades ...float64) []Submission {
+		for i, g := range grades {
+			subs[i].DraftGrade = &g
+			subs[i].AssignedGrade = &g
 		}
 
 		return subs
@@ -648,7 +654,7 @@ func DemoCenter(now time.Time) *Fake {
 				submissions("1001", "7001", SubmissionTurnedIn, SubmissionCreated, SubmissionReturned, SubmissionNew),
 				submissions("1001", "7002", SubmissionTurnedIn, SubmissionTurnedIn, SubmissionReclaimed, SubmissionTurnedIn),
 				submissions("1001", "7003", SubmissionTurnedIn, SubmissionCreated, SubmissionNew, SubmissionNew),
-				submissions("1001", "7004", SubmissionReturned, SubmissionReturned, SubmissionReturned, SubmissionReturned),
+				graded(submissions("1001", "7004", SubmissionReturned, SubmissionReturned, SubmissionReturned, SubmissionReturned), 71, 64.5, 88, 52),
 				submissions("1001", "7005", "", SubmissionCreated, "", SubmissionTurnedIn),
 			),
 			"1003": slices.Concat(
@@ -656,6 +662,7 @@ func DemoCenter(now time.Time) *Fake {
 				submissions("1003", "7102", SubmissionTurnedIn, SubmissionReturned, SubmissionCreated),
 			),
 		},
+		ClientMade: map[string]bool{"1001/7003": true},
 		Students: map[string][]Student{
 			"1001": students,
 			"1002": students[:2],

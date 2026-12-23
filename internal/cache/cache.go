@@ -136,7 +136,9 @@ func (c *Classroom) applyTopicWrites(courseID string, topics []classroom.Topic) 
 		switch {
 		case w.deleted && i >= 0:
 			topics = slices.Delete(topics, i, i+1)
-		case !w.deleted && i < 0:
+		case !w.deleted && i >= 0:
+			topics[i] = w.topic
+		case !w.deleted:
 			topics = append(topics, w.topic)
 		}
 	}
@@ -204,7 +206,17 @@ func (c *Classroom) ListSubmissions(ctx context.Context, courseID, courseworkID 
 		return c.next.ListSubmissions(ctx, courseID, courseworkID)
 	})
 
-	return slices.Clone(subs), err
+	if subs == nil {
+		return nil, err
+	}
+
+	cloned := make([]classroom.Submission, len(subs))
+
+	for i, s := range subs {
+		cloned[i] = s.Clone()
+	}
+
+	return cloned, err
 }
 
 func (c *Classroom) ListStudents(ctx context.Context, courseID string) ([]classroom.Student, error) {

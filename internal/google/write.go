@@ -232,17 +232,7 @@ func (gc *Classroom) CreateAnnouncement(ctx context.Context, a classroom.NewAnno
 func (gc *Classroom) CreateRubric(ctx context.Context, courseID, courseworkID string, criteria []classroom.Criterion) (classroom.Rubric, error) {
 	path := pathCourses + url.PathEscape(courseID) + "/courseWork/" + url.PathEscape(courseworkID) + "/rubrics"
 
-	body := rubricJSON{Criteria: make([]criterionJSON, 0, len(criteria))}
-
-	for _, c := range criteria {
-		cj := criterionJSON{Title: c.Title, Description: c.Description}
-
-		for _, l := range c.Levels {
-			cj.Levels = append(cj.Levels, levelJSON{Title: l.Title, Description: l.Description, Points: l.Points})
-		}
-
-		body.Criteria = append(body.Criteria, cj)
-	}
+	body := rubricJSON{Criteria: criteriaJSON(criteria, false)}
 
 	var created rubricJSON
 
@@ -291,14 +281,40 @@ func (gc *Classroom) DeleteTopic(ctx context.Context, courseID, id string) error
 	return nil
 }
 
+func criteriaJSON(criteria []classroom.Criterion, keepIDs bool) []criterionJSON {
+	out := make([]criterionJSON, 0, len(criteria))
+
+	for _, c := range criteria {
+		cj := criterionJSON{Title: c.Title, Description: c.Description}
+
+		if keepIDs {
+			cj.ID = c.ID
+		}
+
+		for _, l := range c.Levels {
+			lj := levelJSON{Title: l.Title, Description: l.Description, Points: l.Points}
+
+			if keepIDs {
+				lj.ID = l.ID
+			}
+
+			cj.Levels = append(cj.Levels, lj)
+		}
+
+		out = append(out, cj)
+	}
+
+	return out
+}
+
 func (rj rubricJSON) rubric() classroom.Rubric {
 	r := classroom.Rubric{ID: rj.ID, CourseID: rj.CourseID, CourseworkID: rj.CourseWorkID}
 
 	for _, c := range rj.Criteria {
-		crit := classroom.Criterion{Title: c.Title, Description: c.Description}
+		crit := classroom.Criterion{ID: c.ID, Title: c.Title, Description: c.Description}
 
 		for _, l := range c.Levels {
-			crit.Levels = append(crit.Levels, classroom.Level{Title: l.Title, Description: l.Description, Points: l.Points})
+			crit.Levels = append(crit.Levels, classroom.Level{ID: l.ID, Title: l.Title, Description: l.Description, Points: l.Points})
 		}
 
 		r.Criteria = append(r.Criteria, crit)

@@ -123,7 +123,7 @@ func TestCreateAnnouncement(t *testing.T) {
 	ctx := context.Background()
 
 	res, _, err := tk.createAnnouncement(ctx, nil, CreateAnnouncementArgs{Class: "mathematics a2", Text: "Test on Friday.\nBring a calculator.", DriveFileIDs: []string{"demo-drive-1"}})
-	checkText(t, resultText(t, res, err), []string{`Created a draft announcement "Test on Friday." (id p`, "Drive file id demo-drive-1", "Publish it in Classroom"}, nil)
+	checkText(t, resultText(t, res, err), []string{`Created a draft announcement "Test on Friday." (id p`, "Drive file id demo-drive-1", announcementDraftNote}, nil)
 
 	res, _, err = tk.createAnnouncement(ctx, nil, CreateAnnouncementArgs{Class: "mathematics a2", Text: "  "})
 	resultText(t, res, err)

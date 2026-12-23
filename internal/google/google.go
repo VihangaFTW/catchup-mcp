@@ -129,6 +129,8 @@ func (e *APIError) Is(target error) bool {
 		return e.status == http.StatusBadRequest && e.code != codeFailedPrecondition
 	case classroom.ErrFailedPrecondition:
 		return e.code == codeFailedPrecondition
+	case classroom.ErrInternal:
+		return e.status == http.StatusInternalServerError
 	case classroom.ErrPermissionDenied:
 		return e.status == http.StatusForbidden && !e.rejectsSignIn() && e.reason != reasonServiceDisabled
 	}

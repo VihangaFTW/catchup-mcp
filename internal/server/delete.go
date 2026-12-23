@@ -99,7 +99,7 @@ func (tk *Toolkit) deleteAnnouncement(ctx context.Context, req *mcp.CallToolRequ
 	}
 
 	if errors.Is(err, classroom.ErrNotFound) {
-		return errorResult(fmt.Sprintf("%s has no announcement with id %q.", course.Label(), id)), nil, nil
+		return noPostResult(course, classroom.PostAnnouncement, id), nil, nil
 	}
 
 	if err != nil {

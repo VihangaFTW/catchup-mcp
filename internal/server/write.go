@@ -66,12 +66,12 @@ func (tk *Toolkit) createCoursework(ctx context.Context, req *mcp.CallToolReques
 		return errorResult(fmt.Sprintf("The work type %q is not one Catchup knows. Use assignment, short_answer_question or multiple_choice_question.", args.WorkType)), nil, nil
 	}
 
-	if msg := checkTitle(args.Title); msg != "" {
+	if msg := checkTitle("coursework", args.Title); msg != "" {
 		return errorResult(msg), nil, nil
 	}
 
-	if utf8.RuneCountInString(args.Description) > maxTextRunes {
-		return errorResult(fmt.Sprintf("The description is longer than %d characters. Shorten it.", maxTextRunes)), nil, nil
+	if msg := checkDescription(args.Description); msg != "" {
+		return errorResult(msg), nil, nil
 	}
 
 	choices := trimAll(args.Choices)
@@ -188,7 +188,7 @@ func (tk *Toolkit) updateCoursework(ctx context.Context, req *mcp.CallToolReques
 	if args.Title != nil {
 		title := strings.TrimSpace(*args.Title)
 
-		if msg := checkTitle(title); msg != "" {
+		if msg := checkTitle("coursework", title); msg != "" {
 			return errorResult(msg), nil, nil
 		}
 
@@ -196,8 +196,8 @@ func (tk *Toolkit) updateCoursework(ctx context.Context, req *mcp.CallToolReques
 	}
 
 	if args.Description != nil {
-		if utf8.RuneCountInString(*args.Description) > maxTextRunes {
-			return errorResult(fmt.Sprintf("The description is longer than %d characters. Shorten it.", maxTextRunes)), nil, nil
+		if msg := checkDescription(*args.Description); msg != "" {
+			return errorResult(msg), nil, nil
 		}
 
 		change.Description = args.Description
@@ -266,6 +266,10 @@ func (tk *Toolkit) updateCoursework(ctx context.Context, req *mcp.CallToolReques
 
 	if errors.Is(err, classroom.ErrNotFound) {
 		return errorResult(fmt.Sprintf("%s has no coursework with id %q. Use %s to find the id.", course.Label(), id, toolListCoursework)), nil, nil
+	}
+
+	if res := tk.deletedCoursework(ctx, course, id, err); res != nil {
+		return res, nil, nil
 	}
 
 	if err != nil {
@@ -369,12 +373,8 @@ func (tk *Toolkit) createAnnouncement(ctx context.Context, req *mcp.CallToolRequ
 
 	text := strings.TrimSpace(args.Text)
 
-	if text == "" {
-		return errorResult("The announcement needs text."), nil, nil
-	}
-
-	if utf8.RuneCountInString(text) > maxTextRunes {
-		return errorResult(fmt.Sprintf("The text is longer than %d characters. Shorten it.", maxTextRunes)), nil, nil
+	if msg := checkAnnouncementText(text); msg != "" {
+		return errorResult(msg), nil, nil
 	}
 
 	links, driveIDs, msg := checkAttachments(args.Links, args.DriveFileIDs)
@@ -423,7 +423,7 @@ func (tk *Toolkit) createAnnouncement(ctx context.Context, req *mcp.CallToolRequ
 	}
 
 	if !args.Publish {
-		b.WriteString("\nIt is a draft, so students do not see it yet. Publish it in Classroom.\n")
+		b.WriteString("\n" + announcementDraftNote + "\n")
 	}
 
 	slog.InfoContext(ctx, "created announcement through a tool", "course", course.ID, "announcement", post.ID, "published", args.Publish)
@@ -432,12 +432,14 @@ func (tk *Toolkit) createAnnouncement(ctx context.Context, req *mcp.CallToolRequ
 }
 
 type RubricLevelArg struct {
+	ID          string   `json:"id,omitempty" jsonschema:"only for update_course_work_rubric: the id of an existing level, from get_course_work_rubric. Leave it out for a new level"`
 	Title       string   `json:"title,omitempty" jsonschema:"the level name, such as 'Excellent'. Required when the level has no points"`
 	Description string   `json:"description,omitempty" jsonschema:"what work at this level looks like"`
 	Points      *float64 `json:"points,omitempty" jsonschema:"the points for this level. Give points for every level of the rubric or for none, and use different points within one criterion"`
 }
 
 type RubricCriterionArg struct {
+	ID          string           `json:"id,omitempty" jsonschema:"only for update_course_work_rubric: the id of an existing criterion, from get_course_work_rubric. Leave it out for a new criterion"`
 	Title       string           `json:"title" jsonschema:"what the criterion judges, such as 'Working shown'"`
 	Description string           `json:"description,omitempty" jsonschema:"more detail about the criterion"`
 	Levels      []RubricLevelArg `json:"levels" jsonschema:"the levels of the criterion, at least one"`
@@ -476,6 +478,10 @@ func (tk *Toolkit) createRubric(ctx context.Context, req *mcp.CallToolRequest, a
 		return errorResult(fmt.Sprintf("%s has no coursework with id %q. Use %s to find the id.", course.Label(), id, toolListCoursework)), nil, nil
 	}
 
+	if res := tk.deletedCoursework(ctx, course, id, err); res != nil {
+		return res, nil, nil
+	}
+
 	if err != nil {
 		return writeFailure(ctx, action, err, clientMadeNote+" "+licenseNote)
 	}
@@ -487,13 +493,7 @@ func (tk *Toolkit) createRubric(ctx context.Context, req *mcp.CallToolRequest, a
 
 	fmt.Fprintf(&b, "Added a rubric (id %s) with %d criteria to coursework id %s in %s.\n", rubric.ID, len(rubric.Criteria), id, course.Label())
 
-	for _, c := range rubric.Criteria {
-		fmt.Fprintf(&b, "- %s\n", c.Title)
-
-		for _, l := range c.Levels {
-			fmt.Fprintf(&b, "  - %s\n", levelLabel(l))
-		}
-	}
+	writeCriteria(&b, rubric.Criteria)
 
 	slog.InfoContext(ctx, "created rubric through a tool", "course", course.ID, "coursework", id, "rubric", rubric.ID)
 
@@ -595,11 +595,9 @@ func writeResources(b *strings.Builder, resources []classroom.Resource) {
 }
 
 func writeFailure(ctx context.Context, action string, err error, permissionHint string) (*mcp.CallToolResult, any, error) {
-	said := ""
+	said := googleSaid(err)
 
-	if apiErr, ok := errors.AsType[*google.APIError](err); ok && apiErr.Message() != "" {
-		said = " Google said: " + apiErr.Message()
-
+	if apiErr, ok := errors.AsType[*google.APIError](err); ok {
 		switch {
 		case strings.Contains(apiErr.Message(), reasonProjectPermissionDenied):
 			permissionHint = clientMadeNote
@@ -624,6 +622,13 @@ func writeFailure(ctx context.Context, action string, err error, permissionHint 
 	return failureToResponse(ctx, action, err)
 }
 
+func googleSaid(err error) string {
+	if apiErr, ok := errors.AsType[*google.APIError](err); ok && apiErr.Message() != "" {
+		return " Google said: " + apiErr.Message()
+	}
+	return ""
+}
+
 func parseWorkType(s string) (classroom.WorkType, bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	s = strings.NewReplacer(" ", "_", "-", "_").Replace(s)
@@ -640,12 +645,12 @@ func parseWorkType(s string) (classroom.WorkType, bool) {
 	return "", false
 }
 
-func checkTitle(title string) string {
+func checkTitle(what, title string) string {
 	title = strings.TrimSpace(title)
 
 	switch {
 	case title == "":
-		return "The coursework needs a title."
+		return fmt.Sprintf("The %s needs a title.", what)
 	case utf8.RuneCountInString(title) > maxTitleRunes:
 		return fmt.Sprintf("The title is longer than %d characters. Shorten it.", maxTitleRunes)
 	}
@@ -705,10 +710,10 @@ func checkCriteria(args []RubricCriterionArg) ([]classroom.Criterion, string) {
 		}
 
 		seen := map[float64]bool{}
-		crit := classroom.Criterion{Title: title, Description: strings.TrimSpace(c.Description)}
+		crit := classroom.Criterion{ID: strings.TrimSpace(c.ID), Title: title, Description: strings.TrimSpace(c.Description)}
 
 		for j, l := range c.Levels {
-			level := classroom.Level{Title: strings.TrimSpace(l.Title), Description: strings.TrimSpace(l.Description), Points: l.Points}
+			level := classroom.Level{ID: strings.TrimSpace(l.ID), Title: strings.TrimSpace(l.Title), Description: strings.TrimSpace(l.Description), Points: l.Points}
 
 			if level.Points == nil {
 				withoutPoints++

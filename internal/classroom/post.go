@@ -24,6 +24,7 @@ type Post struct {
 	TopicID     string
 	Title       string
 	Description string
+	State       CourseworkState
 	Created     time.Time
 	Scheduled   time.Time
 	Due         time.Time
@@ -65,6 +66,7 @@ func (cw Coursework) Post() Post {
 		TopicID:     cw.TopicID,
 		Title:       cw.Title,
 		Description: cw.Description,
+		State:       cw.State,
 		Created:     cw.Created,
 		Scheduled:   cw.Scheduled,
 		Due:         cw.Due,
