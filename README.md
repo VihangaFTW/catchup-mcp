@@ -100,4 +100,4 @@ go test ./...
 
 ## License
 
-[Apache-2.0](LICENCE.md)
+[Apache-2.0](LICENSE)
